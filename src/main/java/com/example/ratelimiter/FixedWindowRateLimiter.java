@@ -1,8 +1,8 @@
 package com.example.ratelimiter;
 
 import java.time.Duration;
-import java.util.HashMap;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * STARTING POINT for Stage 1 (and beyond).
@@ -29,16 +29,18 @@ public final class FixedWindowRateLimiter implements RateLimiter {
         }
 
         public boolean tryAcquire(long currentTime) {
-            if (currentTime - windowStartTime >= windowNanos) {
-                requestCount = 0;
-                windowStartTime = currentTime;
-            }
+            synchronized (this) {
+                if (currentTime - windowStartTime >= windowNanos) {
+                    requestCount = 0;
+                    windowStartTime = currentTime;
+                }
 
-            if (requestCount < maxRequests) {
-                requestCount++;
-                return true;
+                if (requestCount < maxRequests) {
+                    requestCount++;
+                    return true;
+                }
+                return false;
             }
-            return false;
         }
     }
 
@@ -46,7 +48,7 @@ public final class FixedWindowRateLimiter implements RateLimiter {
     private final long windowNanos;
     private final TimeSource timeSource;
 
-    private final HashMap<String, ClientWindow> clientWindows;
+    private final ConcurrentHashMap<String, ClientWindow> clientWindows;
 
     public FixedWindowRateLimiter(int maxRequests, Duration window, TimeSource timeSource) {
         if (maxRequests <= 0) {
@@ -59,7 +61,7 @@ public final class FixedWindowRateLimiter implements RateLimiter {
         Objects.requireNonNull(window, "window");
         this.windowNanos = window.toNanos();
 
-        this.clientWindows = new HashMap<>();
+        this.clientWindows = new ConcurrentHashMap<>();
     }
 
     @Override
@@ -68,8 +70,7 @@ public final class FixedWindowRateLimiter implements RateLimiter {
         ClientWindow clientWindow = clientWindows.get(clientId);
 
         if (clientWindow == null) {
-            clientWindow = new ClientWindow(currentTime);
-            clientWindows.put(clientId, clientWindow);
+            clientWindow = clientWindows.computeIfAbsent(clientId, id -> new ClientWindow(currentTime));
         }
 
         return clientWindow.tryAcquire(currentTime);

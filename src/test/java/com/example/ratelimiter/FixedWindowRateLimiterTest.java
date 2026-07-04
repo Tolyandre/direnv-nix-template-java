@@ -1,13 +1,19 @@
 package com.example.ratelimiter;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -117,5 +123,47 @@ class FixedWindowRateLimiterTest {
 
         // Act & Assert
         assertTrue(limiter.tryAcquire("client-2"));
+    }
+
+    @Test
+    @Timeout(5)
+    void concurrentRequestsForSameClientNeverExceedLimit() throws InterruptedException {
+        // Arrange
+        int maxRequests = 1;
+        int threadCount = 100;
+        RateLimiter concurrentLimiter = new FixedWindowRateLimiter(maxRequests, Duration.ofSeconds(1), time);
+        CountDownLatch ready = new CountDownLatch(threadCount);
+        CountDownLatch start = new CountDownLatch(1);
+        CountDownLatch done = new CountDownLatch(threadCount);
+        AtomicInteger admitted = new AtomicInteger();
+        AtomicReference<Throwable> workerFailure = new AtomicReference<>();
+
+        for (int i = 0; i < threadCount; i++) {
+            Thread thread = new Thread(() -> {
+                try {
+                    ready.countDown();
+                    start.await();
+
+                    if (concurrentLimiter.tryAcquire("client-1")) {
+                        admitted.incrementAndGet();
+                    }
+                } catch (Throwable throwable) {
+                    workerFailure.compareAndSet(null, throwable);
+                } finally {
+                    done.countDown();
+                }
+            });
+            thread.start();
+        }
+
+        ready.await();
+
+        // Act
+        start.countDown();
+        done.await();
+
+        // Assert
+        assertNull(workerFailure.get());
+        assertEquals(maxRequests, admitted.get());
     }
 }
