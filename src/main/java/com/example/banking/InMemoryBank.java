@@ -30,4 +30,39 @@ public final class InMemoryBank implements Bank {
         }
         return balance;
     }
+
+    @Override
+    public void depositBalance(AccountId accountId, Money amount) {
+        Objects.requireNonNull(accountId, "accountId must not be null");
+        Objects.requireNonNull(amount, "amount must not be null");
+        if (amount.amount().signum() < 0) {
+            throw new IllegalArgumentException("amount must not be negative");
+        }
+
+        Money currentBalance = balances.get(accountId);
+        if (currentBalance == null) {
+            throw new IllegalArgumentException("account does not exist");
+        }
+
+        balances.put(accountId, new Money(currentBalance.amount().add(amount.amount())));
+    }
+
+    @Override
+    public void withdrawBalance(AccountId accountId, Money amount) {
+        Objects.requireNonNull(accountId, "accountId must not be null");
+        Objects.requireNonNull(amount, "amount must not be null");
+        if (amount.amount().signum() < 0) {
+            throw new IllegalArgumentException("amount must not be negative");
+        }
+
+        Money currentBalance = balances.get(accountId);
+        if (currentBalance == null) {
+            throw new IllegalArgumentException("account does not exist");
+        }
+        if (currentBalance.amount().compareTo(amount.amount()) < 0) {
+            throw new IllegalArgumentException("insufficient funds");
+        }
+
+        balances.put(accountId, new Money(currentBalance.amount().subtract(amount.amount())));
+    }
 }
